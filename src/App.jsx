@@ -117,7 +117,7 @@ import { collection, addDoc, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc,
 import {
   Search, Heart, Bookmark, Share2, Play, Plus, CheckCircle, XCircle,
   Trash2, ShieldCheck, User, Bell, ExternalLink, MessageSquare, ThumbsUp,
-  Tv, Film, Sparkles, Filter, ChevronLeft, ChevronRight, X, LogIn, Upload, Menu, Flag, Building2
+  Tv, Film, Sparkles, Filter, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X, LogIn, Upload, Menu, Flag, Building2
 } from 'lucide-react';
 
 // ==========================================
@@ -629,6 +629,7 @@ export default function App() {
   const [carouselForm, setCarouselForm] = useState({ title: '', tagline: '', category: '', thumbnail: '', thumbnailPath: '', videoUrl: '', linkText: 'Ver proyecto', darkOverlay: true });
   const [carouselImageFile, setCarouselImageFile] = useState(null);
   const [savingCarousel, setSavingCarousel] = useState(false);
+  const [reorderingCarousel, setReorderingCarousel] = useState(false);
   const [featuredOffset, setFeaturedOffset] = useState(0);
   const [featuredOrder, setFeaturedOrder] = useState([]);
   const [featuredSearchQuery, setFeaturedSearchQuery] = useState('');
@@ -1448,6 +1449,33 @@ export default function App() {
       console.error('No se pudo guardar el elemento del carrusel:', error);
       alert('No se pudo guardar el elemento. Comprueba las reglas de Firestore y Storage.');
     } finally { setSavingCarousel(false); }
+  };
+
+  const moveCarouselItem = async (itemId, direction) => {
+    if (!isAdmin || reorderingCarousel) return;
+    const currentIndex = carouselItems.findIndex(item => item.id === itemId);
+    const targetIndex = currentIndex + direction;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= carouselItems.length) return;
+
+    const reorderedItems = [...carouselItems];
+    [reorderedItems[currentIndex], reorderedItems[targetIndex]] = [reorderedItems[targetIndex], reorderedItems[currentIndex]];
+    setReorderingCarousel(true);
+    try {
+      const batch = writeBatch(db);
+      reorderedItems.forEach((carouselItem, index) => {
+        batch.update(doc(db, 'carouselItems', carouselItem.id), {
+          order: index,
+          updatedBy: user?.id || '',
+          updatedAt: new Date().toISOString()
+        });
+      });
+      await batch.commit();
+    } catch (error) {
+      console.error('No se pudo cambiar el orden del carrusel:', error);
+      alert('No se pudo guardar el nuevo orden. Comprueba tu conexión y los permisos de Firestore.');
+    } finally {
+      setReorderingCarousel(false);
+    }
   };
 
   const deleteCarouselItem = async item => {
@@ -2737,9 +2765,9 @@ export default function App() {
 
             {/* Gestión del carrusel principal: máximo 8 elementos */}
             <section className="space-y-4">
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h3 className="text-xl font-bold text-white">Gestionar carrusel principal</h3><p className="mt-1 text-xs text-gray-400">Hasta 8 imágenes. Puedes editar la imagen, el texto y el destino del botón.</p></div><span className="text-xs text-gray-400">{carouselItems.length}/8 imágenes</span></div>
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h3 className="text-xl font-bold text-white">Gestionar carrusel principal</h3><p className="mt-1 text-xs text-gray-400">Hasta 8 imágenes. Cambia su orden con las flechas y edita la imagen, el texto y el destino del botón.</p></div><span className="text-xs text-gray-400">{carouselItems.length}/8 imágenes</span></div>
               {!carouselStored ? <div className="rounded-xl border border-dashed border-[#3A3B3E] p-4"><p className="text-sm text-gray-300">El carrusel actual está cargado desde los archivos del proyecto.</p><button type="button" onClick={handleImportCurrentCarousel} className="mt-3 rounded-lg bg-gold-600 px-3 py-2 text-xs font-bold text-white hover:bg-gold-500">Importar carrusel actual para administrarlo</button></div> : <>
-                <div className="space-y-2">{carouselItems.map(item => <div key={item.id} className="flex items-center gap-3 rounded-xl border border-[#343537] bg-[#1B1D20] p-3"><img src={item.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-white">{item.title || 'Imagen sin título'}</p><p className="truncate text-xs text-gray-500">{item.linkText || 'Ver proyecto'} · {item.videoUrl}</p></div><button type="button" onClick={() => openEditCarouselItem(item)} className="rounded-lg border border-[#3A3B3E] px-2.5 py-2 text-xs text-gray-300">Editar</button><button type="button" onClick={() => deleteCarouselItem(item)} className="rounded-lg border border-gold-500/30 px-2.5 py-2 text-xs text-gold-300">Eliminar</button></div>)}</div>
+                <div className="space-y-2">{carouselItems.map((item, index) => <div key={item.id} className="flex items-center gap-2 sm:gap-3 rounded-xl border border-[#343537] bg-[#1B1D20] p-3"><div className="flex shrink-0 flex-col gap-1"><button type="button" aria-label={`Subir ${item.title || 'diapositiva'}`} title="Subir posición" disabled={index === 0 || reorderingCarousel} onClick={() => moveCarouselItem(item.id, -1)} className="rounded-md border border-[#3A3B3E] p-1.5 text-gray-300 hover:bg-[#292B2E] disabled:opacity-30"><ChevronUp className="h-4 w-4" /></button><button type="button" aria-label={`Bajar ${item.title || 'diapositiva'}`} title="Bajar posición" disabled={index === carouselItems.length - 1 || reorderingCarousel} onClick={() => moveCarouselItem(item.id, 1)} className="rounded-md border border-[#3A3B3E] p-1.5 text-gray-300 hover:bg-[#292B2E] disabled:opacity-30"><ChevronDown className="h-4 w-4" /></button></div><span className="w-5 shrink-0 text-center text-xs font-bold text-gold-300">{index + 1}</span><img src={item.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-white">{item.title || 'Imagen sin título'}</p><p className="truncate text-xs text-gray-500">{item.linkText || 'Ver proyecto'} · {item.videoUrl}</p></div><button type="button" onClick={() => openEditCarouselItem(item)} className="rounded-lg border border-[#3A3B3E] px-2.5 py-2 text-xs text-gray-300">Editar</button><button type="button" onClick={() => deleteCarouselItem(item)} className="rounded-lg border border-gold-500/30 px-2.5 py-2 text-xs text-gold-300">Eliminar</button></div>)}</div><p className="text-xs text-gray-500">Usa las flechas para cambiar el orden. Los cambios se guardan en Firebase automáticamente.</p>
                 <button type="button" disabled={carouselItems.length >= 8} onClick={openNewCarouselItem} className="rounded-lg bg-gold-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-gold-500 disabled:cursor-not-allowed disabled:opacity-40">+ Añadir imagen {carouselItems.length >= 8 ? '(límite alcanzado)' : ''}</button>
               </>}
             </section>
